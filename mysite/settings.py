@@ -28,7 +28,7 @@ SECRET_KEY = os.environ.get("SECRET_KEY", "")
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "False") == "True"
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')]
-# ALLOWED_HOSTS = ['www.tempest.today', 'tempest.today']
+# Production: DJANGO_ALLOWED_HOSTS=weather.happylifeunfolding.com
 
 # Application definition
 INSTALLED_APPS = [
@@ -137,8 +137,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # these False) and in production (unset = secure by default).
 SECURE_SSL_REDIRECT = os.environ.get('SECURE_SSL_REDIRECT', 'True') == 'True'
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-# Add "www." in production only; keeps local/LAN IP testing (e.g. phone on Wi-Fi) working.
-PREPEND_WWW = not DEBUG
+# Off by default: the production domain is a subdomain (weather.happylifeunfolding.com),
+# where a forced "www." prefix would be wrong, not just unnecessary.
+PREPEND_WWW = os.environ.get('PREPEND_WWW', 'False') == 'True'
 SESSION_COOKIE_SECURE = os.environ.get('DJANGO_COOKIE_SECURE', 'True') == 'True'
 CSRF_COOKIE_SECURE = os.environ.get('DJANGO_COOKIE_SECURE', 'True') == 'True'
 SECURE_HSTS_SECONDS = 31536000  # 1 year
