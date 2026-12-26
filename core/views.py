@@ -49,15 +49,15 @@ def index(request):
 
         # "Use my location" submits raw GPS coordinates (app wrapper only)
         # instead of a typed address — these bypass forward geocoding below
-        # and get reverse-geocoded instead. Premium-gated server-side: a
-        # non-premium request that sends lat/lon is silently treated as if
-        # it hadn't, rather than rejected outright, since this is a page
-        # render rather than a JSON API.
+        # and get reverse-geocoded instead. It's a premium feature, so the
+        # server checks the entitlement itself. A free request must NOT fall
+        # through to the random-city branch (that was the wrong-location
+        # bug): show the normal page with the upsell open instead.
         raw_lat = request.POST.get("lat", "").strip()
         raw_lon = request.POST.get("lon", "").strip()
-        subscription = getattr(request.user, 'subscription', None) if request.user.is_authenticated else None
-        has_premium = bool(subscription and subscription.is_active())
-        if raw_lat and raw_lon and has_premium:
+        if raw_lat and raw_lon:
+            if not request.has_premium:
+                return render(request, "core/index.html", {"unit": unit, "show_upsell": True})
             try:
                 candidate_lat, candidate_lon = float(raw_lat), float(raw_lon)
                 if -90 <= candidate_lat <= 90 and -180 <= candidate_lon <= 180:
@@ -946,13 +946,18 @@ def compact_forecast(request):
     return HttpResponse(html)
 
 
+MAX_DEVICES_PER_SUBSCRIPTION = 5
+
+
+@csrf_exempt
 @require_POST
 @premium_required
 def register_push(request):
     """Store an FCM device token and the user's current favorite cities.
-    Premium-gated: only a logged-in user with an active subscription may
-    register a token, and the token is tied to that account so it can be
-    dropped again automatically if the subscription lapses."""
+    Premium-gated by the entitlement cookie; the token is tied to that
+    subscription so it stops receiving alerts if the subscription lapses.
+    (CSRF-exempt like before: the credential is a SameSite=Lax cookie that
+    a cross-site request can't carry.)"""
     import json as _json
     try:
         body = _json.loads(request.body)
@@ -968,16 +973,24 @@ def register_push(request):
     DeviceToken.objects.update_or_create(
         token=token,
         defaults={
-            'user': request.user,
+            'subscription': request.subscription,
             'platform': platform,
             'city_1': cities[0] if len(cities) > 0 else '',
             'city_2': cities[1] if len(cities) > 1 else '',
             'city_3': cities[2] if len(cities) > 2 else '',
         }
     )
+
+    # One purchase shouldn't power unlimited devices: keep the newest few.
+    keep = list(
+        DeviceToken.objects.filter(subscription=request.subscription)
+        .order_by('-updated_at').values_list('pk', flat=True)[:MAX_DEVICES_PER_SUBSCRIPTION]
+    )
+    DeviceToken.objects.filter(subscription=request.subscription).exclude(pk__in=keep).delete()
     return JsonResponse({'ok': True})
 
 
+@csrf_exempt
 @require_POST
 @premium_required
 def update_push_cities(request):
@@ -993,7 +1006,7 @@ def update_push_cities(request):
     if not token:
         return JsonResponse({'ok': False, 'error': 'missing token'}, status=400)
 
-    updated = DeviceToken.objects.filter(token=token, user=request.user).update(
+    updated = DeviceToken.objects.filter(token=token, subscription=request.subscription).update(
         city_1=cities[0] if len(cities) > 0 else '',
         city_2=cities[1] if len(cities) > 1 else '',
         city_3=cities[2] if len(cities) > 2 else '',

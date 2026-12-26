@@ -328,6 +328,65 @@
 
     .locate-btn.loading .locate-spinner { display: inline-block; }
 
+    /* Premium-locked pin: always visible, greyed out, tap opens the upsell */
+    .locate-btn.locked { position: relative; opacity: 0.55; }
+    .locate-btn.locked .locate-icon { filter: grayscale(1); }
+    .locate-btn.locked::after {
+      content: "🔒";
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      font-size: 0.6em;
+      line-height: 1;
+    }
+
+    /* "PRO" badge next to the favorite star for free users on the native apps */
+    .pro-badge {
+      display: inline-block;
+      vertical-align: middle;
+      margin-left: 2px;
+      padding: 1px 5px;
+      border-radius: 6px;
+      background: #f59e0b;
+      color: #fff;
+      font-size: 0.6em;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 1.4;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    /* Upsell modal */
+    .upsell-content { max-width: 420px; margin-top: 8vh; }
+    .upsell-feature { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 18px; line-height: 1.4; }
+    .upsell-icon { font-size: 1.8em; line-height: 1; flex-shrink: 0; }
+    .upsell-cta {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 1.05em;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .upsell-cta:disabled { opacity: 0.6; cursor: default; }
+    .upsell-status { min-height: 1.4em; margin: 10px 0 0; text-align: center; font-size: 0.9em; color: var(--text-secondary); }
+    .upsell-restore {
+      display: block;
+      margin: 6px auto 0;
+      background: none;
+      border: none;
+      color: var(--text-secondary);
+      text-decoration: underline;
+      font-size: 0.9em;
+      cursor: pointer;
+    }
+    .upsell-fine { margin: 14px 0 0; font-size: 0.75em; line-height: 1.4; color: var(--text-secondary); text-align: center; }
+
     button[type="submit"] {
       background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
       color: white;
@@ -887,7 +946,7 @@
           <button type="button" class="input-clear" id="clearBtn" aria-label="Clear">✕</button>
         </div>
         {% if request.show_locate %}
-        <button type="button" class="locate-btn" id="locateBtn" aria-label="Use my location" title="Use my location">
+        <button type="button" class="locate-btn{% if not request.has_premium %} locked{% endif %}" id="locateBtn" aria-label="Use my location (premium)" title="Use my location">
           <span class="locate-icon">📍</span>
           <span class="locate-spinner"></span>
         </button>
@@ -1036,6 +1095,30 @@
       </div>
     {% endif %}
 
+    {% comment %} Upsell modal — required intermediate step before any store purchase sheet {% endcomment %}
+    <div id="upsellModal" class="modal-overlay" onclick="closeModal(event)">
+      <div class="modal-content upsell-content" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <h2 style="margin: 0;">Unlock Tempest Premium</h2>
+          <button class="modal-close" onclick="closeUpsellModal()" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="upsell-feature">
+            <span class="upsell-icon">📍</span>
+            <div><strong>Pin-drop location</strong><br>Tap the pin to get weather for wherever you are &mdash; no typing.</div>
+          </div>
+          <div class="upsell-feature">
+            <span class="upsell-icon">🔔</span>
+            <div><strong>Push alerts on save</strong><br>Save a favorite and get notified when emergency weather hits it.</div>
+          </div>
+          <button type="button" id="upsellCta" class="upsell-cta" onclick="upsellPurchase()">Unlock Premium</button>
+          <div id="upsellStatus" class="upsell-status" aria-live="polite"></div>
+          <button type="button" class="upsell-restore" onclick="upsellRestore()">Restore purchases</button>
+          <p class="upsell-fine">Auto-renewing monthly subscription, billed through your App Store or Google Play account. Cancel anytime in your account settings. Everything else in Tempest Today stays free.</p>
+        </div>
+      </div>
+    </div>
+
     {% comment %} FAQ / Help Modal — always in the DOM, regardless of whether a search has loaded {% endcomment %}
     <div id="faqModal" class="modal-overlay" onclick="closeModal(event)">
       <div class="modal-content" onclick="event.stopPropagation()">
@@ -1142,7 +1225,8 @@
     {% comment %} <p3>Closest Weather Station: {{current.station_full_name}}</p3> {% endcomment %}
     <p id="weather-results" style="text-align: center; font-size: 0.95em; margin: 24px 0; line-height: 1.9;">
       <span style="color: var(--text-primary); font-weight: 500; font-size: 1.05em;">{{ address }}</span><!--
-      --><button id="fav-star-btn" class="fav-star-btn" onclick="favStarClick()" title="Save to favorites" aria-label="Save to favorites">&#x2606;&#xFE0E;</button>
+      --><button id="fav-star-btn" class="fav-star-btn" onclick="favStarClick()" title="Save to favorites" aria-label="Save to favorites">&#x2606;&#xFE0E;</button>{% if request.show_locate %}<!--
+      --><span class="pro-badge" id="fav-pro-badge" role="button" tabindex="0" aria-label="Premium: push alerts for saved places"{% if request.has_premium %} hidden{% endif %} onclick="openUpsellModal()">PRO</span>{% endif %}
       <br>
       <span style="color: #6b7280; font-size: 0.88em;">Closest Station: {{current.station_full_name}}</span>
     </p>
@@ -2592,6 +2676,7 @@
           closeMoonModal();
           closeAlertModal();
           closeFaqModal();
+          closeUpsellModal();
         }
       }
 
@@ -2603,6 +2688,7 @@
           closeMoonModal();
           closeAlertModal();
           closeFaqModal();
+          closeUpsellModal();
         }
       });
 
@@ -3175,6 +3261,9 @@
 
       if (locateBtn && latInput && lonInput) {
         locateBtn.addEventListener('click', function() {
+          // Free users get the upsell — never a silent failure or a wrong
+          // fallback location. The server re-checks the entitlement anyway.
+          if (!window.TEMPEST_PREMIUM) { openUpsellModal(); return; }
           if (!window.TempestNative || typeof window.TempestNative.requestLocation !== 'function') return;
 
           locateBtn.classList.add('loading');
@@ -3186,6 +3275,132 @@
           window.TempestNative.requestLocation();
         });
       }
+
+      // ══════════════════════════════════════════════
+      //  PREMIUM ENTITLEMENT
+      //  There are no accounts. The native shell sends the store receipt here,
+      //  Django verifies it with Apple/Google and sets an HttpOnly cookie, and
+      //  from then on the SERVER decides what's unlocked. This flag only drives
+      //  which UI state to draw.
+      // ══════════════════════════════════════════════
+      window.TEMPEST_PREMIUM = {{ request.has_premium|yesno:"true,false" }};
+
+      function openUpsellModal() {
+        const m = document.getElementById('upsellModal');
+        if (!m) return;
+        upsellSetBusy(false);
+        upsellSetStatus('');
+        m.classList.add('active');
+        document.body.style.overflow = 'hidden';
+        _pushModalHistory();
+      }
+
+      function closeUpsellModal() {
+        const m = document.getElementById('upsellModal');
+        if (m) m.classList.remove('active');
+        document.body.style.overflow = '';
+      }
+
+      function upsellSetStatus(text) {
+        const el = document.getElementById('upsellStatus');
+        if (el) el.textContent = text || '';
+      }
+
+      function upsellSetBusy(busy) {
+        const btn = document.getElementById('upsellCta');
+        if (btn) btn.disabled = !!busy;
+      }
+
+      function upsellPurchase() {
+        if (!window.TempestNative || typeof window.TempestNative.startPurchase !== 'function') {
+          upsellSetStatus('Subscriptions are available in the Tempest Today app.');
+          return;
+        }
+        upsellSetBusy(true);
+        upsellSetStatus('Opening the store…');
+        window.TempestNative.startPurchase();
+      }
+
+      function upsellRestore() {
+        if (!window.TempestNative || typeof window.TempestNative.restorePurchases !== 'function') return;
+        upsellSetBusy(true);
+        upsellSetStatus('Checking for a previous purchase…');
+        window.TempestNative.restorePurchases();
+      }
+
+      // Native → page: the store sheet was dismissed / failed / nothing to restore.
+      function tempestPurchaseEnded(message) {
+        upsellSetBusy(false);
+        upsellSetStatus(message || '');
+      }
+      window.tempestPurchaseEnded = tempestPurchaseEnded;
+
+      // Native → page: localized price string from the store, e.g. "$0.99".
+      function tempestSetPrice(price) {
+        const btn = document.getElementById('upsellCta');
+        if (btn && price) btn.textContent = 'Unlock for ' + price + '/mo';
+      }
+      window.tempestSetPrice = tempestSetPrice;
+
+      // Draws the free / premium UI. `justUnlocked` is true only on the
+      // free → premium transition, which is when push permission is asked for.
+      function tempestApplyEntitlement(hasPremium, justUnlocked) {
+        window.TEMPEST_PREMIUM = !!hasPremium;
+        if (locateBtn) locateBtn.classList.toggle('locked', !hasPremium);
+        const badge = document.getElementById('fav-pro-badge');
+        if (badge) badge.hidden = !!hasPremium;
+        if (hasPremium) {
+          closeUpsellModal();
+          if (window.FCM_TOKEN) tempestRegisterPush(window.FCM_TOKEN);
+          if (justUnlocked && window.TempestNative && window.TempestNative.onPremiumUnlocked) {
+            window.TempestNative.onPremiumUnlocked();
+          }
+        }
+        if (window.TempestNative && window.TempestNative.onEntitlementChanged) {
+          window.TempestNative.onEntitlementChanged(!!hasPremium);
+        }
+      }
+
+      // Native → page: here is a store receipt, please have Django verify it.
+      //   iOS:     tempestVerifyPurchase('ios', {signed_transaction: '<JWS>'})
+      //   Android: tempestVerifyPurchase('android', {purchase_token: '…', product_id: '…'})
+      async function tempestVerifyPurchase(platform, payload) {
+        const url = platform === 'ios' ? '/api/iap/verify-apple/' : '/api/iap/verify-google/';
+        const wasPremium = !!window.TEMPEST_PREMIUM;
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || 'verification failed');
+          tempestApplyEntitlement(data.has_premium, data.has_premium && !wasPremium);
+          if (!data.has_premium) tempestPurchaseEnded('That subscription has expired.');
+        } catch (e) {
+          console.log('Purchase verification failed: ' + e);
+          tempestPurchaseEnded("We couldn't confirm your purchase yet. Tap Restore purchases to try again.");
+        }
+      }
+      window.tempestVerifyPurchase = tempestVerifyPurchase;
+
+      // On launch, ask the native shell to silently re-send its current store
+      // entitlement so the cookie is refreshed (covers cleared cookies,
+      // reinstalls, renewals). Retries briefly: the Android bridge can attach
+      // just after the page starts loading.
+      (function syncEntitlementFromNative(attempt) {
+        if (window.TempestNative && typeof window.TempestNative.syncEntitlement === 'function') {
+          window.TempestNative.syncEntitlement();
+        } else if (attempt < 10) {
+          setTimeout(function() { syncEntitlementFromNative(attempt + 1); }, 300);
+        }
+      })(0);
+
+      {% if show_upsell %}
+      // The server refused a free "use my location" request — explain, don't guess.
+      document.addEventListener('DOMContentLoaded', openUpsellModal);
+      {% endif %}
 
       // Called by the native wrapper once GPS coordinates are available.
       function tempestLocationReceived(lat, lon) {
@@ -3282,6 +3497,8 @@
       }
 
       function notifyNativeFavoriteAdded(cityQ) {
+        // Saving is free; the push-alert prompt is the premium part.
+        if (!window.TEMPEST_PREMIUM) return;
         if (window.TempestNative && window.TempestNative.onFavoriteAdded) {
           window.TempestNative.onFavoriteAdded(cityQ);
         }
@@ -3297,7 +3514,7 @@
 
       function syncFavoritesToServer() {
         const token = window.FCM_TOKEN;
-        if (!token) return;
+        if (!token || !window.TEMPEST_PREMIUM) return;
         const favs = favGetAll();
         const cities = [1,2,3].map(i => favs[i] ? favs[i].q : '').filter(Boolean);
         fetch('/update-push-cities/', {
@@ -3313,6 +3530,7 @@
       function tempestRegisterPush(token, platform) {
         if (!token) return;
         window.FCM_TOKEN = token;
+        if (!window.TEMPEST_PREMIUM) return;  // remembered; registered on unlock
         const favs = favGetAll();
         const cities = [1,2,3].map(i => favs[i] ? favs[i].q : '').filter(Boolean);
         fetch('/register-push/', {

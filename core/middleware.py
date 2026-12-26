@@ -1,6 +1,8 @@
 import ipaddress
 from django.http import HttpResponseForbidden
 
+from .entitlement import get_subscription
+
 BLOCKED_IPS = {
     '3.64.223.136',
 }
@@ -50,4 +52,18 @@ class ClientPlatformMiddleware:
         # Render the "use my location" pin for both native platforms (iOS and
         # Android). Web has no native location bridge, so it's excluded.
         request.show_locate = request.client_platform in ("android", "ios")
+        return self.get_response(request)
+
+
+class EntitlementMiddleware:
+    """Resolves the entitlement cookie into request.subscription (or None) and
+    request.has_premium. Premium is decided by the Django-side Subscription row
+    on every request, never by anything the client says about itself."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        request.subscription = get_subscription(request)
+        request.has_premium = bool(request.subscription and request.subscription.is_active())
         return self.get_response(request)

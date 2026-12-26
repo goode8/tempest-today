@@ -7,10 +7,9 @@ Server-to-server notification receivers:
 
 Both are public endpoints (the store, not a logged-in user, calls these) —
 authenticity is established by verifying the payload's signature/token, not
-by session auth. Both always return 2xx once the payload has been
-successfully parsed and verified, even if it can't be linked to a local
-account, so the store doesn't retry indefinitely for something we can't
-fix by trying again.
+by session auth. Both create the Subscription row if the purchase isn't known yet (the store
+already vouched for it), so a notification arriving before the app's own
+verify call is harmless — the app's call just finds the same row.
 """
 
 import base64
@@ -22,7 +21,7 @@ from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .apple_iap import apply_apple_transaction, get_verifier as get_apple_verifier, VerificationException
+from .apple_iap import apply_apple_transaction, decode_notification, decode_transaction, VerificationException
 from .google_play import apply_google_subscription, verify_pubsub_bearer_token
 
 logger = logging.getLogger(__name__)
@@ -37,9 +36,8 @@ def apple_webhook(request):
     except (ValueError, KeyError):
         return HttpResponseBadRequest("malformed payload")
 
-    verifier = get_apple_verifier()
     try:
-        notification = verifier.verify_and_decode_notification(signed_payload)
+        notification = decode_notification(signed_payload)
     except VerificationException:
         logger.warning("Apple webhook: signature verification failed", exc_info=True)
         return HttpResponseBadRequest("signature verification failed")
@@ -50,18 +48,12 @@ def apple_webhook(request):
         return HttpResponse(status=200)
 
     try:
-        transaction = verifier.verify_and_decode_signed_transaction(data.signedTransactionInfo)
+        transaction = decode_transaction(data.signedTransactionInfo)
     except VerificationException:
         logger.warning("Apple webhook: transaction verification failed", exc_info=True)
         return HttpResponseBadRequest("transaction verification failed")
 
-    subscription = apply_apple_transaction(transaction, notification_type=notification.notificationType)
-    if subscription is None:
-        logger.warning(
-            "Apple webhook: no local account for originalTransactionId=%s appAccountToken=%s",
-            transaction.originalTransactionId, transaction.appAccountToken,
-        )
-
+    apply_apple_transaction(transaction, notification_type=notification.notificationType)
     return HttpResponse(status=200)
 
 
@@ -97,13 +89,10 @@ def google_webhook(request):
         return HttpResponse(status=200)
 
     try:
-        subscription = apply_google_subscription(purchase_token, product_id)
+        apply_google_subscription(purchase_token, product_id)
     except Exception:
         logger.warning("Google webhook: failed to fetch subscription state", exc_info=True)
         # Ask Google to retry — this failure could be transient (API outage).
         return JsonResponse({'ok': False}, status=500)
-
-    if subscription is None:
-        logger.warning("Google webhook: no local account for purchaseToken=%s", purchase_token)
 
     return HttpResponse(status=200)

@@ -58,22 +58,16 @@ def _parse_rfc3339(value):
 
 
 def apply_google_subscription(purchase_token, product_id_hint=None):
-    """Fetch current state from Google and update the matching Subscription.
-    Returns the Subscription, or None if it can't be linked to a local
-    account (no matching store_account_token/purchase_token on file)."""
+    """Fetch the authoritative state from Google and find-or-create the
+    Subscription for this purchase token. Google's notification carries only
+    the token, so this API call is the source of truth for expiry/state.
+    Raises googleapiclient HttpError if Google rejects the token."""
     data = fetch_subscription_v2(purchase_token)
 
-    external_ids = data.get('externalAccountIdentifiers') or {}
-    obfuscated_account_id = external_ids.get('obfuscatedExternalAccountId')
-
-    subscription = None
-    if obfuscated_account_id:
-        subscription = Subscription.objects.filter(store_account_token=obfuscated_account_id).first()
-    if subscription is None:
-        subscription = Subscription.objects.filter(purchase_token=purchase_token).first()
-
-    if subscription is None:
-        return None
+    subscription, _ = Subscription.objects.get_or_create(
+        purchase_token=purchase_token,
+        defaults={'platform': 'android'},
+    )
 
     line_items = data.get('lineItems') or []
     expiry_times = [_parse_rfc3339(item.get('expiryTime')) for item in line_items if item.get('expiryTime')]
@@ -83,7 +77,6 @@ def apply_google_subscription(purchase_token, product_id_hint=None):
     state = data.get('subscriptionState', '')
 
     subscription.platform = 'android'
-    subscription.purchase_token = purchase_token
     if product_id:
         subscription.product_id = product_id
     if expires_at:

@@ -4,15 +4,12 @@ from django.http import JsonResponse
 
 
 def premium_required(view_func):
-    """Reject the request unless the session belongs to a logged-in user
-    with an active subscription. Applies regardless of what the client UI
-    showed — this is the real gate, not the toggle/button visibility."""
+    """Reject the request unless its entitlement cookie points at an active
+    subscription. This is the real gate — it applies no matter what the app's
+    UI showed, so a tampered client gets nothing."""
     @wraps(view_func)
     def wrapped(request, *args, **kwargs):
-        if not request.user.is_authenticated:
-            return JsonResponse({'ok': False, 'error': 'authentication required'}, status=401)
-        subscription = getattr(request.user, 'subscription', None)
-        if not subscription or not subscription.is_active():
-            return JsonResponse({'ok': False, 'error': 'premium subscription required'}, status=403)
+        if not request.has_premium:
+            return JsonResponse({'ok': False, 'error': 'premium_required'}, status=403)
         return view_func(request, *args, **kwargs)
     return wrapped
