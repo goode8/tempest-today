@@ -61,6 +61,27 @@
       color: var(--text-primary);
       height: 100%;
       position: relative;
+      /* Safety net: one overflowing element (a long label, a wide inline
+         table, etc.) should never be able to force the whole page to
+         scroll sideways — on mobile that means losing content off the
+         right edge with no visual hint it's there. `clip`, not `hidden`:
+         setting only one axis to `hidden` makes the other axis compute to
+         `auto` per spec, which (combined with height:100% here) turns
+         body into its own inner scroll box instead of the page scrolling
+         normally. `clip` avoids that side effect entirely. */
+      overflow-x: clip;
+      /* Mobile browsers (Firefox for Android especially) silently inflate
+         text size per-element to "help" narrow columns, independent of
+         the font-size we actually declared — that's what made the icon,
+         temps, and precip% each balloon to a different size and wrap onto
+         their own lines at "regular" text size, even though there was
+         clearly room for them side-by-side. Turning it off makes sizing
+         fully deterministic: governed only by our own CSS (including the
+         clamp()s and flex-wrap already in place for real OS-level
+         accessibility font scaling, which this does NOT affect). */
+      -moz-text-size-adjust: 100%;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       transition: background-color 0.3s ease, color 0.3s ease;
     }

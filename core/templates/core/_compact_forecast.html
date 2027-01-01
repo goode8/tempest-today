@@ -134,12 +134,30 @@
 
   .compact-card {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     background: var(--card-bg);
     border-radius: 10px;
     padding: 12px 14px;
     gap: 10px;
     cursor: pointer;
+  }
+
+  /* At a large system/accessibility font size, the day label + icon +
+     temps alone can fill the whole row width, with nowhere left for the
+     precip/arrow block — flex-wrap above lets it drop to its own line
+     instead of being pushed off-screen. margin-left:auto keeps it
+     right-aligned either way (same line or its own). */
+  .cc-precip-group {
+    margin-left: auto;
+  }
+
+  /* A thin separator between cards, drawn as each card's own top border
+     rather than an extra flex item — keeps the existing 8px gap as the
+     only vertical spacing instead of stacking gap + divider + gap,
+     which got very tall once dividers sat between every day. */
+  .compact-card:not(:first-child) {
+    border-top: 1px solid var(--border-color);
   }
 
   .row-chevron {
@@ -158,16 +176,25 @@
 
   .cc-day {
     font-weight: 600;
-    font-size: 0.95em;
+    /* clamp(): still grows a bit with a larger system/accessibility font
+       size, but capped so "Wednesday"/"Thursday" don't start wrapping
+       onto two lines at the larger end of that range. */
+    font-size: clamp(13px, 0.95em, 17px);
     width: 88px;
     flex-shrink: 0;
-    white-space: nowrap;
+    /* Most labels ("Monday") fit on one line, but holiday labels ("New
+       Year's Day") don't — letting them wrap keeps the label inside its
+       own column instead of overlapping the icon/temps next to it, which
+       is what forced the whole page to scroll horizontally. */
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.15;
     color: var(--text-primary);
   }
 
   .cc-icon {
     font-family: 'Noto Color Emoji', sans-serif;
-    font-size: 1.5em;
+    font-size: clamp(20px, 1.5em, 28px);
     text-align: center;
     width: 32px;
     flex-shrink: 0;
@@ -181,12 +208,12 @@
 
   .cc-high {
     font-weight: 700;
-    font-size: 1.05em;
+    font-size: clamp(14px, 1.05em, 19px);
     color: var(--text-primary);
   }
 
   .cc-low {
-    font-size: 0.85em;
+    font-size: clamp(11px, 0.85em, 15px);
     color: var(--text-secondary);
   }
 
@@ -199,7 +226,7 @@
   }
 
   .cc-precip {
-    font-size: 0.88em;
+    font-size: clamp(12px, 0.88em, 16px);
     font-weight: 500;
   }
 
@@ -426,7 +453,7 @@
       </div>
     </div>
 
-    <div style="display:flex; align-items:flex-start; gap:2px;">
+    <div class="cc-precip-group" style="display:flex; align-items:center; gap:2px;">
       <div class="cc-right">
         <span class="cc-precip {% if day.precip is not None %}{% if day.precip >= 60 %}precip-high{% elif day.precip >= 30 %}precip-med{% else %}precip-low{% endif %}{% endif %}">
           {% if day.precip is not None %}{{ day.precip }}%{% else %}–{% endif %}
